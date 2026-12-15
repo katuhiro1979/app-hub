@@ -327,6 +327,11 @@ try { var t = localStorage.getItem('hub-theme'); if (t === 'light' || t === 'dar
     transition: background .15s ease, color .15s ease;
   }
   .more:hover, .more[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
+  /* マニュアルのボタン（登録したアプリだけ。カードの右下に重ねる） */
+  .card.has-manual .main { padding-bottom: 60px; }
+  .manual { position: absolute; right: 10px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--accent); font-size: max(0.8125rem, 11.5px); font-weight: 600; text-decoration: none; }
+  .manual:hover { background: var(--surface-2); }
+  .manual:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
   .top .more { position: static; transform: none; }
   .hbtns { display: flex; align-items: center; gap: 8px; flex: none; }
   #fontBtn { min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--muted); font: inherit; font-size: .875rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
@@ -451,6 +456,9 @@ try { var t = localStorage.getItem('hub-theme'); if (t === 'light' || t === 'dar
     }
     .side-more:hover, .side-more[aria-expanded="true"] { background: rgba(255, 255, 255, .14); color: #fff; }
     .side-more:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+    .side-manual { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; text-decoration: none; font-size: 1.0625rem; }
+    .side-manual:hover { background: rgba(255, 255, 255, .14); }
+    .side-manual:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
     .side-search { width: 100%; min-height: 40px; margin: 0 0 6px; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, .25); border-radius: 12px; background: rgba(255, 255, 255, .08); color: #fff; font: inherit; font-size: 0.875rem; }
     .side-search::placeholder { color: rgba(255, 255, 255, .6); }
     .side-search:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
@@ -504,6 +512,8 @@ try { var t = localStorage.getItem('hub-theme'); if (t === 'light' || t === 'dar
     .name { padding-right: 0; }
     .more { top: 50%; transform: translateY(-50%); }
     .grip { top: 50%; bottom: auto; right: 52px; transform: translateY(-50%); }
+    /* マニュアルのボタンがある行は、下にボタンの分だけ高い。「⋯」とつまみは、上の段（アイコンの行）に置く */
+    .card.has-manual .more, .card.has-manual .grip { top: 14px; transform: none; }
     .add-card { min-height: 64px; grid-auto-flow: column; justify-content: center; gap: 10px; }
     .skeleton { min-height: 76px; display: flex; gap: 14px; align-items: center; }
     .skeleton .sk-icon { margin-bottom: 0; }
@@ -714,6 +724,8 @@ try { var t = localStorage.getItem('hub-theme'); if (t === 'light' || t === 'dar
     <input id="appUrl" class="field" type="url" inputmode="url" placeholder="https://example.github.io/app/">
     <label for="appDesc">説明（任意）</label>
     <input id="appDesc" class="field" placeholder="例：勤怠の記録" maxlength="80">
+    <label for="appManual">マニュアルのURL（任意）</label>
+    <input id="appManual" class="field" type="url" inputmode="url" placeholder="https://example.github.io/app/manual.html">
     <label id="colorLabel">アイコン（色・作成済みの画像）</label>
     <div id="colorPick" class="swatches" role="radiogroup" aria-labelledby="colorLabel"></div>
     <p id="dlgErr" class="dlg-err hidden" role="alert"></p>
@@ -1200,7 +1212,7 @@ async function deleteApp(a) {
       clearTimeout(trashTimer);
       let failed = '';
       for (const x of items) {
-        const row = { name: x.name, url: x.url, description: x.description, created_at: x.created_at, sort_order: x.sort_order, color: x.color };
+        const row = { name: x.name, url: x.url, description: x.description, created_at: x.created_at, sort_order: x.sort_order, color: x.color, manual_url: x.manual_url || null };
         const { error: e2 } = await sb.from('apps').insert(row);
         if (e2) failed = e2.code === '23505' ? `「${x.name}」と同じ名前のアプリが既にあります。` : e2.message;
       }
@@ -1355,6 +1367,17 @@ function render() {
     ]);
     li.dataset.id = a.id;
     li.append(main, more);
+    // マニュアルのURLがあれば、ボタンを出す（別タブで開く）
+    if (/^https?:\/\//i.test(a.manual_url || '')) {
+      li.classList.add('has-manual');
+      const mn = document.createElement('a');
+      mn.className = 'manual';
+      mn.href = a.manual_url;
+      mn.target = 'manual:' + a.manual_url;
+      mn.textContent = '📖 マニュアル';
+      mn.setAttribute('aria-label', `${a.name} のマニュアルを開く`);
+      li.append(mn);
+    }
     // 検索で絞り込んでいない間だけ、ドラッグ用のつまみを出す
     if (!q && apps.length > 1) {
       const grip = document.createElement('button');
@@ -1443,7 +1466,19 @@ function renderSide() {
     ]);
     const row = document.createElement('div');
     row.className = 'side-row';
-    row.append(el, more);
+    row.append(el);
+    // マニュアルのURLがあれば、「⋯」の左に本のボタンを出す（一覧のカードと同じタブで開く）
+    if (/^https?:\/\//i.test(a.manual_url || '')) {
+      const mn = document.createElement('a');
+      mn.className = 'side-manual';
+      mn.href = a.manual_url;
+      mn.target = 'manual:' + a.manual_url;
+      mn.textContent = '📖';
+      mn.title = 'マニュアル';
+      mn.setAttribute('aria-label', `${a.name} のマニュアルを開く`);
+      row.append(mn);
+    }
+    row.append(more);
     box.append(row);
   });
 }
@@ -2388,6 +2423,7 @@ function openDialog(app) {
     $('appName').value = app.name;
     $('appUrl').value = app.url || '';
     $('appDesc').value = app.description || '';
+    $('appManual').value = app.manual_url || '';
   }
   pickedColor = app && (colorOk(app.color) || iconKey(app.color)) ? app.color : null;
   renderSwatches();
@@ -2417,8 +2453,10 @@ $('addForm').addEventListener('submit', async (e) => {
   if (!name) return dlgErr('アプリ名を入力してください。');
   const url = $('appUrl').value.trim();
   if (url && !validUrl(url)) return dlgErr('URLは http:// または https:// で始まる正しい形式で入力してください。');
+  const manual = $('appManual').value.trim();
+  if (manual && !validUrl(manual)) return dlgErr('マニュアルのURLは http:// または https:// で始まる正しい形式で入力してください。');
   dlgErr('');
-  const row = { name, url: url || null, description: $('appDesc').value.trim() || null, color: pickedColor };
+  const row = { name, url: url || null, description: $('appDesc').value.trim() || null, color: pickedColor, manual_url: manual || null };
   saving = true;
   $('appAddBtn').disabled = true;
   try {
